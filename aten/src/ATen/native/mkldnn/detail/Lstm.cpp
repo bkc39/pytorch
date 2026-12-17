@@ -3,6 +3,10 @@
 
 #if AT_MKLDNN_ENABLED()
 
+#if defined(__aarch64__)
+#include <cpuinfo.h>
+#endif
+
 namespace at::native::mkldnn {
 
 void lstm_forward_inference(
@@ -25,8 +29,20 @@ void lstm_forward_inference(
   auto src_iter_desc = src_iter.get_desc();
   auto src_iter_c_desc = src_iter_c.get_desc();
 
-  auto weights_layer_desc = weights_layer.get_desc().to_format_any();
-  auto weights_iter_desc = weights_iter.get_desc().to_format_any();
+  // For batch size 1 on aarch64 CPUs without SVE, oneDNN picks a brgemm LSTM
+  // that it then fails to create, unless the weights are in a plain format.
+  // Fixed by https://github.com/uxlfoundation/oneDNN/pull/6202
+  auto weights_format = dnnl::memory::format_tag::any;
+#if defined(__aarch64__)
+  if (src_layer.get_dim(1) == 1 && cpuinfo_initialize() &&
+      !cpuinfo_has_arm_sve()) {
+    weights_format = dnnl::memory::format_tag::ldigo;
+  }
+#endif
+  auto weights_layer_desc = MkldnnMemory::desc(
+      weights_layer.get_dims(), weights_layer.get_data_type(), weights_format);
+  auto weights_iter_desc = MkldnnMemory::desc(
+      weights_iter.get_dims(), weights_iter.get_data_type(), weights_format);
 
   Attr op_attr;
   if (src_layer.get_data_type() == dnnl::memory::data_type::u8) {

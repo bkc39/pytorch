@@ -1476,6 +1476,15 @@ class TestMkldnn(TestCase):
         params_list = list(params_dict.values())
         return params_list
 
+    # test_lstm covers this too, but it is marked slow and macOS CI skips it
+    def test_lstm_inference_batch_size_1(self):
+        lstm = torch.nn.LSTM(8, 16)
+        x = torch.randn(5, 1, 8)
+        with torch.no_grad():
+            with torch.backends.mkldnn.flags(enabled=False):
+                expected = lstm(x)
+            self.assertEqual(lstm(x), expected)
+
     def _cast_dtype(self, input, dtype):
         if dtype == torch.bfloat16:
             input = input.to(torch.bfloat16)
